@@ -30,6 +30,10 @@ function saveStorageBucket(userEmail, bucket) {
  * Call at the end of a quiz in engine.js.
  * Returns { newlyUnlocked: boolean, unlockThreshold: number } so the results screen can celebrate it.
  */
+function hasRegisteredChallenges(moduleInfo) {
+    return Boolean(moduleInfo && Array.isArray(moduleInfo.challenges) && moduleInfo.challenges.length > 0);
+}
+
 function recordQuizResultForUnlock(userEmail, documentName, finalScore, catalog) {
     const guidanceKey = extractGuidanceKeyClient(documentName);
     if (!guidanceKey) return { newlyUnlocked: false, unlockThreshold: catalog?.defaultUnlockScore || 2500 };
@@ -41,12 +45,18 @@ function recordQuizResultForUnlock(userEmail, documentName, finalScore, catalog)
     const prevBest = bucket.bestQuizScores[guidanceKey] || 0;
     bucket.bestQuizScores[guidanceKey] = Math.max(prevBest, finalScore);
 
+    // Do not unlock or celebrate guidances that have no competency challenges yet
+    if (!hasRegisteredChallenges(moduleInfo)) {
+        saveStorageBucket(userEmail, bucket);
+        return { newlyUnlocked: false, unlockThreshold: threshold, guidanceKey };
+    }
+
     const alreadyUnlocked = bucket.unlockedGuidances.includes(guidanceKey);
     let newlyUnlocked = false;
 
     if (finalScore >= threshold && !alreadyUnlocked) {
         bucket.unlockedGuidances.push(guidanceKey);
-        newlyUnlocked = true;
+        newlyUnlocked = !moduleInfo.unlockedByDefault;
     }
 
     saveStorageBucket(userEmail, bucket);
@@ -81,10 +91,26 @@ function getCompetencyButtonState(userEmail, documentName, catalog) {
     const moduleInfo = guidanceKey ? catalog?.modules?.[guidanceKey] : null;
     const threshold = moduleInfo?.unlockScore ?? catalog?.defaultUnlockScore ?? 2500;
     const bucket = getStorageBucket(userEmail);
-
     const bestScore = guidanceKey ? (bucket.bestQuizScores[guidanceKey] || 0) : 0;
+
+    // Keep guidances without challenges firmly locked, regardless of quiz score
+    if (!hasRegisteredChallenges(moduleInfo)) {
+        const tooltip = bestScore >= threshold
+            ? `Challenges for this guidance are coming soon (your ${bestScore.toLocaleString()} qualifying score is saved). Try Guidance F for the live preview.`
+            : `Coming soon: unlocks at ${threshold.toLocaleString()}+ quiz points once challenges are added. Try Guidance F for the live preview.`;
+
+        return {
+            enabled: false,
+            locked: true,
+            comingSoon: true,
+            guidanceKey,
+            threshold,
+            tooltip
+        };
+    }
+
     const unlockedByScore = guidanceKey && (bucket.unlockedGuidances.includes(guidanceKey) || bestScore >= threshold);
-    const isUnlocked = Boolean(moduleInfo?.unlockedByDefault || unlockedByScore);
+    const isUnlocked = Boolean(moduleInfo.unlockedByDefault || unlockedByScore);
 
     if (!isUnlocked) {
         const progressNote = bestScore > 0 ? ` (Your best: ${bestScore.toLocaleString()} / ${threshold.toLocaleString()})` : '';
@@ -97,23 +123,13 @@ function getCompetencyButtonState(userEmail, documentName, catalog) {
         };
     }
 
-    if (!moduleInfo || !Array.isArray(moduleInfo.challenges) || moduleInfo.challenges.length === 0) {
-        return {
-            enabled: false,
-            locked: false,
-            comingSoon: true,
-            guidanceKey,
-            tooltip: 'Unlocked! Practical Morta competency challenges for this guidance are coming soon.'
-        };
-    }
-
     return {
         enabled: true,
         locked: false,
         guidanceKey,
         moduleInfo,
         tooltip: moduleInfo.unlockedByDefault
-            ? `Preview access enabled — ${moduleInfo.challenges.length} challenge ready`
-            : `Competency unlocked — ${moduleInfo.challenges.length} challenge(s) available`
+            ? `Preview access enabled: ${moduleInfo.challenges.length} challenge ready`
+            : `Competency unlocked: ${moduleInfo.challenges.length} challenge(s) available`
     };
 }

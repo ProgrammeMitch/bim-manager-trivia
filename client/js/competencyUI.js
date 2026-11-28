@@ -40,7 +40,7 @@ window.competencyCatalog = null;
             label.textContent = '⚡ Test Competency';
             tag?.classList.toggle('hidden', !state.moduleInfo?.unlockedByDefault);
         } else if (state.comingSoon) {
-            label.textContent = '✓ Unlocked (Challenges Coming Soon)';
+            label.textContent = '🔒 Competency Coming Soon';
             tag?.classList.add('hidden');
         } else {
             label.textContent = '🔒 Test Competency';
